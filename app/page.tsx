@@ -1,99 +1,164 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useEffect, useReducer, useState, type FormEvent } from "react";
+import { TOTAL, makePlan, nextCount, previousCount, readSession, roundType, type Mode, type Session } from "../lib/practice";
 
-const MAX_COUNT = 108;
+const STORAGE_KEY = "sun-salutation-session-v1";
+type State = Session & { ready: boolean; storageFailed: boolean };
+type Action = { type: 'restore'; session: Session | null; failed: boolean } | { type: 'start'; rounds: number[] } | { type: 'next' | 'back' | 'reset' | 'storage-failed' };
+const initial: State = { count: 0, bRounds: [], started: false, ready: false, storageFailed: false };
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'restore': return { ...state, ...(action.session ?? {}), ready: true, storageFailed: action.failed };
+    case 'start': return { ...state, count: 0, bRounds: action.rounds, started: true };
+    case 'next': return { ...state, count: nextCount(state.count) };
+    case 'back': return { ...state, count: previousCount(state.count) };
+    case 'reset': return { ...state, count: 0, started: false };
+    case 'storage-failed': return state.storageFailed ? state : { ...state, storageFailed: true };
+  }
+}
 
 export default function Home() {
-  const [count, setCount] = useState(0);
+  const [session, dispatch] = useReducer(reducer, initial);
+  const [mode, setMode] = useState<Mode>('a');
+  const [interval, setInterval] = useState('10');
+  const [custom, setCustom] = useState('10、20、30、40、50、60、70、80、90、100');
+  const [submitted, setSubmitted] = useState(false);
+  const [lastFrom, setLastFrom] = useState('101');
+  const [rangeError, setRangeError] = useState('');
+  const [resetPending, setResetPending] = useState(false);
+  const plan = makePlan(mode, interval, custom);
+  const finished = session.count === TOTAL;
+  const currentRound = session.count + 1;
+  const currentType = roundType(currentRound, session.bRounds);
+  const nextB = session.bRounds.find(n => n > currentRound);
 
-  const isFinished = count >= MAX_COUNT;
-  const isMilestone = !isFinished && count !== 0 && count % 10 === 0;
-  const remaining = Math.max(MAX_COUNT - count, 0);
-  const modeLabel = isMilestone ? "太陽礼拝B" : "太陽礼拝A";
+  useEffect(() => {
+    try { dispatch({ type: 'restore', session: readSession(localStorage.getItem(STORAGE_KEY)), failed: false }); }
+    catch { dispatch({ type: 'restore', session: null, failed: true }); }
+  }, []);
+  useEffect(() => {
+    if (!session.ready || session.storageFailed) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, count: session.count, bRounds: session.bRounds, started: session.started }));
+    } catch { dispatch({ type: 'storage-failed' }); }
+  }, [session]);
 
-  const counterClasses = useMemo(
-    () => {
-      const classes = [
-        "mt-6 text-7xl font-black tracking-tight transition-colors duration-300",
-        isMilestone ? "text-amber-500 drop-shadow-lg" : "text-slate-900",
-      ];
-
-      if (count === 100) {
-        classes.push("bg-yellow-300 text-yellow-800 font-bold");
-      }
-
-      if (count === 107) {
-        classes.push("bg-red-300 text-red-800 font-bold");
-      }
-
-      return classes.join(" ");
-    },
-    [count, isMilestone],
-  );
+  function toggleRound(round: number) {
+    const selected = new Set(plan.rounds);
+    if (selected.has(round)) selected.delete(round); else selected.add(round);
+    setCustom([...selected].sort((a, b) => a - b).join('、'));
+    setSubmitted(false);
+  }
+  function fillLastRounds() {
+    const normalized = lastFrom.normalize('NFKC').trim();
+    if (!/^\d+$/.test(normalized) || Number(normalized) < 1 || Number(normalized) > TOTAL) {
+      setRangeError('開始する回を1〜108の整数で入力してください。');
+      return;
+    }
+    const selected = new Set(plan.rounds);
+    for (let n = Number(normalized); n <= TOTAL; n++) selected.add(n);
+    setCustom([...selected].sort((a, b) => a - b).join('、'));
+    setRangeError('');
+  }
+  function roundButton(n: number) {
+    const selected = plan.rounds.includes(n);
+    return <button type="button" className={`round-button ${selected ? 'chosen' : ''}`} key={n} aria-pressed={selected} aria-label={`${n}回目 ${selected ? 'B' : 'A'}`} onClick={() => toggleRound(n)}>{n}<span>{selected ? 'B' : 'A'}</span></button>;
+  }
+  function start(event: FormEvent) {
+    event.preventDefault();
+    setSubmitted(true);
+    if (!plan.error) { dispatch({ type: 'start', rounds: plan.rounds }); setSubmitted(false); }
+  }
+  function reset() {
+    setMode(session.bRounds.length ? 'custom' : 'a');
+    if (session.bRounds.length) setCustom(session.bRounds.join('、'));
+    dispatch({ type: 'reset' });
+    setResetPending(false);
+    setSubmitted(false);
+  }
 
   return (
-    <div className="relative min-h-screen bg-gradient-to-b from-orange-50 via-amber-50 to-stone-100 px-6 py-10 font-sans text-slate-900">
-      <div className="absolute right-6 top-6 text-right text-xs uppercase tracking-widest text-slate-500">
-        <p className="text-[10px]">Progress</p>
-        <p className="text-lg font-bold text-slate-800">
-          残り：{remaining} / {MAX_COUNT}
-        </p>
-      </div>
-
-      <main className="mx-auto flex min-h-[80vh] max-w-2xl flex-col items-center justify-center gap-12 text-center">
-        {isFinished ? (
-          <div className="flex w-full flex-col items-center gap-8 rounded-3xl bg-white/90 px-8 py-14 shadow-xl backdrop-blur">
-            <p className="text-sm font-semibold uppercase tracking-widest text-amber-500">
-              Complete
-            </p>
-            <h1 className="text-3xl font-bold leading-tight text-slate-900">
-              108回 完走おめでとうございます！
-            </h1>
-            <p className="text-5xl" aria-label="拍手">
-              👏👏👏
-            </p>
-            <div className="relative h-60 w-60">
-              <Image
-                src="/highfive.png"
-                alt="ハイタッチするイラスト"
-                fill
-                sizes="240px"
-                className="object-contain drop-shadow-lg"
-                priority
-              />
+    <main className="app-shell">
+      <header className="app-header">
+        <div><p className="eyebrow">SURYA NAMASKARA</p><h1>太陽礼拝 <span>108</span></h1></div>
+        <svg className="sun-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="13"/><path d="M32 3v9m0 40v9M3 32h9m40 0h9M11.5 11.5l6.4 6.4m28.2 28.2 6.4 6.4m0-41-6.4 6.4M17.9 46.1l-6.4 6.4"/></svg>
+      </header>
+      {!session.ready ? <p className="loading" role="status">練習の記録を読み込んでいます…</p> : !session.started ? (
+        <section className="setup-panel" aria-labelledby="setup-title">
+          <h2 id="setup-title">今日の練習を決める</h2>
+          <p className="muted">自分のペースで、ひとつずつ。</p>
+          <form onSubmit={start} noValidate>
+            <fieldset className="mode-options">
+              <legend>太陽礼拝Bの入れ方</legend>
+              {([
+                ['a', 'Aだけで108回', 'すべて太陽礼拝Aで行う'],
+                ['interval', '決まった間隔でBを入れる', '10・20・30回目など'],
+                ['custom', 'Bにする回を自分で選ぶ', '区切りごと・最後は全部Bなど'],
+              ] as const).map(([value, title, description]) => (
+                <label className={`mode-option ${mode === value ? 'selected' : ''}`} key={value}>
+                  <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => { setMode(value); setSubmitted(false); }} />
+                  <span><strong>{title}</strong><small>{description}</small></span>
+                </label>
+              ))}
+            </fieldset>
+            {mode === 'interval' && <div className="field-block">
+              <label htmlFor="interval">Bを入れる間隔</label>
+              <div className="interval-input"><input id="interval" type="text" inputMode="numeric" value={interval} onChange={e => setInterval(e.target.value)} aria-invalid={submitted && !!plan.error} aria-describedby="plan-help" maxLength={3} /><span>回ごとにB</span></div>
+            </div>}
+            {mode === 'custom' && <div className="custom-picker">
+              <div className="picker-heading"><h3>区切りの回を選ぶ</h3><span>選んだ回がBになります</span></div>
+              <div className="round-grid" aria-label="10回ごとの区切り">{Array.from({ length: 10 }, (_, i) => roundButton((i + 1) * 10))}</div>
+              <div className="picker-heading"><h3>最後の8回</h3></div>
+              <div className="round-grid" aria-label="101回目から108回目">{Array.from({ length: 8 }, (_, i) => roundButton(101 + i))}</div>
+              <div className="last-rounds">
+                <label htmlFor="last-from">ここから最後まで、まとめてBにする</label>
+                <div className="range-controls"><input id="last-from" type="text" inputMode="numeric" value={lastFrom} onChange={e => { setLastFrom(e.target.value); setRangeError(''); }} maxLength={3} aria-invalid={!!rangeError} aria-describedby={rangeError ? 'range-error' : undefined} /><span>〜108回目</span><button type="button" className="secondary-button" onClick={fillLastRounds}>Bにする</button></div>
+                {rangeError && <p className="error-message" id="range-error" role="alert">{rangeError}</p>}
+              </div>
+              <details className="all-rounds"><summary>1〜108回目から自由に選ぶ</summary><div className="round-grid" aria-label="すべての回">{Array.from({ length: TOTAL }, (_, i) => roundButton(i + 1))}</div></details>
+              <div className="selection-actions"><button type="button" className="text-button" onClick={() => setCustom('10、20、30、40、50、60、70、80、90、100')}>10回ごとにBを選ぶ</button><button type="button" className="text-button" onClick={() => setCustom('')}>Bをすべて外す</button></div>
+              <details><summary>数字で直接入力する</summary><div className="field-block"><label htmlFor="custom-rounds">Bにする回</label><textarea id="custom-rounds" rows={3} value={custom} onChange={e => setCustom(e.target.value)} placeholder="例：10、25、50、108" aria-invalid={submitted && !!plan.error} aria-describedby="plan-help" maxLength={800} /></div></details>
+            </div>}
+            {mode !== 'a' && <p className="field-help" id="plan-help">1〜108回目から指定。Bも合計108回に含めます。</p>}
+            {submitted && plan.error && <p className="error-message" role="alert">{plan.error}</p>}
+            {!plan.error && <div className="plan-summary" aria-live="polite">
+              <p><strong>A {TOTAL - plan.rounds.length}回</strong><span>＋</span><strong className="b-text">B {plan.rounds.length}回</strong><span>＝ 合計108回</span></p>
+              {plan.rounds.length > 0 && <details><summary>Bのタイミングを確認</summary><p className="round-list">{plan.rounds.join('・')}回目</p></details>}
+            </div>}
+            <button className="primary-button" type="submit">この設定で始める <span aria-hidden="true">→</span></button>
+          </form>
+        </section>
+      ) : (
+        <section className="practice-panel" aria-label="練習カウンター">
+          <div className="progress-heading"><span>終えた回数</span><span>残り {TOTAL - session.count}回</span></div>
+          <div className="completed-count"><strong>{session.count}</strong><span>/ 108</span></div>
+          <progress value={session.count} max={TOTAL} aria-label="108回の進み具合" />
+          {finished ? <div className="finish-panel" role="status">
+            <h2>108回、おつかれさまでした。</h2><p>今日の自分に、ありがとう。</p>
+            <Image src="/highfive.png" alt="ハイタッチするイラスト" width={192} height={192} className="finish-image" />
+          </div> : <>
+            <div className={`current-round ${currentType === 'B' ? 'is-b' : ''}`} aria-live="polite" aria-atomic="true">
+              <p>いま行う <strong>{currentRound}回目</strong></p>
+              <h2>太陽礼拝 <span>{currentType}</span></h2>
+              <p className="next-hint">{session.bRounds.length === 0 ? '今日はAだけで108回' : nextB ? `次のBは ${nextB}回目` : currentType === 'B' ? '今回が最後のBです' : '残りはすべてAです'}</p>
             </div>
+            <button className={`primary-button count-button ${currentType === 'B' ? 'b-button' : ''}`} onClick={() => dispatch({ type: 'next' })}>1回終えた <span>＋1</span></button>
+            <p className="tap-help">1回終えるごとに押してください</p>
+          </>}
+          <div className="practice-actions">
+            <button className="secondary-button" disabled={session.count === 0} onClick={() => dispatch({ type: 'back' })}>1回戻す</button>
+            <button className="text-button" onClick={() => setResetPending(true)}>設定してやり直す</button>
           </div>
-        ) : (
-          <>
-            <div className="flex w-full flex-col items-center gap-4 rounded-3xl bg-white/90 px-10 py-12 shadow-xl backdrop-blur">
-              <p className="text-sm uppercase tracking-[0.4em] text-slate-400">
-                現在のカウント
-              </p>
-              <p className={counterClasses}>{count}</p>
-              <p
-                className={`text-2xl font-semibold ${
-                  isMilestone ? "text-amber-500" : "text-slate-700"
-                }`}
-              >
-                {modeLabel}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                setCount((prev) => Math.min(prev + 1, MAX_COUNT))
-              }
-              disabled={isFinished}
-              className="w-full max-w-xs rounded-full bg-amber-500 px-10 py-4 text-2xl font-bold text-white shadow-lg transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-slate-300"
-            >
-              +1
-            </button>
-          </>
-        )}
-      </main>
-    </div>
+          {resetPending && <div className="reset-confirm" role="alert">
+            <p>カウントを0に戻して、設定し直しますか？</p>
+            <div><button className="secondary-button" onClick={() => setResetPending(false)}>続ける</button><button className="secondary-button" onClick={reset}>0に戻して設定する</button></div>
+          </div>}
+          <details className="current-plan"><summary>今回のBの設定</summary><p>{session.bRounds.length ? `${session.bRounds.join('・')}回目をBにします。Bも108回に含みます。` : 'すべて太陽礼拝Aで行います。'}</p></details>
+        </section>
+      )}
+      {session.ready && <p className="save-note" role="status">{session.storageFailed ? 'このブラウザでは記録を保存できません。練習中はページを閉じずにお使いください。' : '進み具合はこのブラウザに自動で保存されます。'}</p>}
+    </main>
   );
 }
