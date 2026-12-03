@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useReducer, useState, type FormEvent } from "react";
+import { useEffect, useReducer, useState, type CSSProperties, type FormEvent } from "react";
 import { COURSES, TOTAL, tensOf, makePlan, nextCount, previousCount, readSession, roundType, type Mode, type Session } from "../lib/practice";
 
 const STORAGE_KEY = "sun-salutation-session-v1";
@@ -91,26 +90,24 @@ export default function Home() {
 
   return (
     <main className="app-shell">
-      <header className="app-header">
-        <div><p className="eyebrow">SURYA NAMASKARA</p><h1>太陽礼拝 <span>{session.started ? session.total : course}</span></h1></div>
-        <svg className="sun-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="13"/><path d="M32 3v9m0 40v9M3 32h9m40 0h9M11.5 11.5l6.4 6.4m28.2 28.2 6.4 6.4m0-41-6.4 6.4M17.9 46.1l-6.4 6.4"/></svg>
-      </header>
       {!session.ready ? <p className="loading" role="status">練習の記録を読み込んでいます…</p> : !session.started ? (
         <section className="setup-panel" aria-labelledby="setup-title">
-          <h2 id="setup-title">今日の練習を決める</h2>
+          <h1 id="setup-title">太陽礼拝</h1>
           <p className="muted">自分のペースで、ひとつずつ。</p>
           <form onSubmit={start} noValidate>
-            <fieldset className="mode-options">
-              <legend>コース</legend>
-              <div className="course-options">
-                {COURSES.map(total => (
-                  <label className={`mode-option ${course === total ? 'selected' : ''}`} key={total}>
-                    <input type="radio" name="course" value={total} checked={course === total} onChange={() => chooseCourse(total)} />
-                    <span><strong>{total}回</strong><small>{total === 108 ? 'フルコース' : 'トライコース'}</small></span>
-                  </label>
-                ))}
-              </div>
+            <fieldset className="course-options">
+              <legend className="sr-only">コース</legend>
+              {COURSES.map(total => (
+                <label className={`course-sun ${course === total ? 'selected' : ''}`} key={total}>
+                  <input className="sr-only" type="radio" name="course" value={total} checked={course === total} onChange={() => chooseCourse(total)} />
+                  <strong>{total}</strong><span>{total === 108 ? 'フルコース' : 'トライコース'}</span>
+                </label>
+              ))}
             </fieldset>
+            <button className="primary-button" type="submit">はじめる</button>
+            <p className="course-summary" aria-live="polite">{plan.error ? 'Bの設定を確認してください' : plan.rounds.length ? `A ${course - plan.rounds.length}回 ＋ B ${plan.rounds.length}回` : `太陽礼拝Aを${course}回`}</p>
+            {submitted && plan.error && <p className="error-message" role="alert">{plan.error}</p>}
+            <details className="more-settings"><summary>太陽礼拝Bも入れる</summary>
             <fieldset className="mode-options">
               <legend>太陽礼拝Bの入れ方</legend>
               {([
@@ -143,31 +140,31 @@ export default function Home() {
               <details><summary>数字で直接入力する</summary><div className="field-block"><label htmlFor="custom-rounds">Bにする回</label><textarea id="custom-rounds" rows={3} value={custom} onChange={e => setCustom(e.target.value)} placeholder="例：10、20、30" aria-invalid={submitted && !!plan.error} aria-describedby="plan-help" maxLength={800} /></div></details>
             </div>}
             {mode !== 'a' && <p className="field-help" id="plan-help">1〜{course}回目から指定。Bも合計{course}回に含めます。</p>}
-            {submitted && plan.error && <p className="error-message" role="alert">{plan.error}</p>}
             {!plan.error && <div className="plan-summary" aria-live="polite">
               <p><strong>A {course - plan.rounds.length}回</strong><span>＋</span><strong className="b-text">B {plan.rounds.length}回</strong><span>＝ 合計{course}回</span></p>
               {plan.rounds.length > 0 && <details><summary>Bのタイミングを確認</summary><p className="round-list">{plan.rounds.join('・')}回目</p></details>}
             </div>}
-            <button className="primary-button" type="submit">この設定で始める <span aria-hidden="true">→</span></button>
+            </details>
           </form>
         </section>
       ) : (
         <section className="practice-panel" aria-label="練習カウンター">
-          <div className="progress-heading"><span>終えた回数</span><span>残り {session.total - session.count}回</span></div>
-          <div className="completed-count"><strong>{session.count}</strong><span>/ {session.total}</span></div>
-          <progress value={session.count} max={session.total} aria-label={`${session.total}回の進み具合`} />
+          <div className="stage">
+            {finished ? <div className="sun" style={{ '--rise': 1 } as CSSProperties}>
+              <strong>{session.total}</strong><span>おつかれさまでした</span>
+            </div> : <button className={`sun ${currentType === 'B' ? 'is-b' : ''}`} style={{ '--rise': session.count / session.total } as CSSProperties} aria-label={`${currentRound}回目を終えた`} onClick={() => dispatch({ type: 'next' })}>
+              <strong>{session.count}</strong><span>/ {session.total}</span>
+            </button>}
+          </div>
+          <div className="sea">
+          <progress className="sr-only" value={session.count} max={session.total} aria-label={`${session.total}回の進み具合`} />
           {finished ? <div className="finish-panel" role="status">
-            <h2>{session.total}回、おつかれさまでした。</h2><p>今日の自分に、ありがとう。</p>
-            <Image src="/highfive.png" alt="ハイタッチするイラスト" width={192} height={192} className="finish-image" />
-          </div> : <>
-            <div className={`current-round ${currentType === 'B' ? 'is-b' : ''}`} aria-live="polite" aria-atomic="true">
-              <p>いま行う <strong>{currentRound}回目</strong></p>
-              <h2>太陽礼拝 <span>{currentType}</span></h2>
-              <p className="next-hint">{session.bRounds.length === 0 ? `今日はAだけで${session.total}回` : nextB ? `次のBは ${nextB}回目` : currentType === 'B' ? '今回が最後のBです' : '残りはすべてAです'}</p>
-            </div>
-            <button className={`primary-button count-button ${currentType === 'B' ? 'b-button' : ''}`} onClick={() => dispatch({ type: 'next' })}>1回終えた <span>＋1</span></button>
-            <p className="tap-help">1回終えるごとに押してください</p>
-          </>}
+            <h2>{session.total}回、のぼりきりました。</h2><p>今日の自分に、ありがとう。</p>
+          </div> : <div className="current-round" aria-live="polite" aria-atomic="true">
+            <p>いま {currentRound}回目</p>
+            <h2>太陽礼拝 <span className={currentType === 'B' ? 'type-b' : ''}>{currentType}</span></h2>
+            <p className="next-hint">{session.count === 0 ? '1回終えたら、太陽をタップ' : session.bRounds.length === 0 ? `あと${session.total - session.count}回` : nextB ? `次のBは ${nextB}回目` : currentType === 'B' ? '今回が最後のBです' : '残りはすべてAです'}</p>
+          </div>}
           <div className="practice-actions">
             <button className="secondary-button" disabled={session.count === 0} onClick={() => dispatch({ type: 'back' })}>1回戻す</button>
             <button className="text-button" onClick={() => setResetPending(true)}>設定してやり直す</button>
@@ -176,10 +173,11 @@ export default function Home() {
             <p>カウントを0に戻して、設定し直しますか？</p>
             <div><button className="secondary-button" onClick={() => setResetPending(false)}>続ける</button><button className="secondary-button" onClick={reset}>0に戻して設定する</button></div>
           </div>}
-          <details className="current-plan"><summary>今回のBの設定</summary><p>{session.bRounds.length ? `${session.bRounds.join('・')}回目をBにします。Bも${session.total}回に含みます。` : 'すべて太陽礼拝Aで行います。'}</p></details>
+          {session.bRounds.length > 0 && <details className="current-plan"><summary>今回のBの設定</summary><p>{session.bRounds.length ? `${session.bRounds.join('・')}回目をBにします。Bも${session.total}回に含みます。` : 'すべて太陽礼拝Aで行います。'}</p></details>}
+          </div>
         </section>
       )}
-      {session.ready && <p className="save-note" role="status">{session.storageFailed ? 'このブラウザでは記録を保存できません。練習中はページを閉じずにお使いください。' : '進み具合はこのブラウザに自動で保存されます。'}</p>}
+      {session.storageFailed && <p className="save-note" role="status">このブラウザでは記録を保存できません。練習中はページを閉じずにお使いください。</p>}
     </main>
   );
 }
