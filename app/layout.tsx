@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "太陽礼拝108回カウンター｜A・Bを自由に設定",
-  description: "太陽礼拝Aだけで108回、または好きなタイミングでBを組み合わせるカウンター。自分のペースで練習できます。",
+  title: "太陽礼拝108回・36回カウンター｜A・Bを自由に設定",
+  description: "太陽礼拝を108回または36回。Aだけでも、好きなタイミングでBを組み合わせるカウンター。自分のペースで練習できます。",
 };
 
 export default function RootLayout({

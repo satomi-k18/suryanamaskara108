@@ -34,7 +34,16 @@ test('saved state rejects corrupt or out-of-range values',()=>{
  for(const patch of [{count:109},{count:-1},{count:1.5},{bRounds:[0]},{bRounds:['10']},{started:'true'}]){
   assert.equal(readSession(JSON.stringify({version:1,count:9,bRounds:[10],started:true,...patch})),null);
  }
- assert.deepEqual(readSession(JSON.stringify({version:1,count:9,bRounds:[20,10,10],started:true})),{count:9,bRounds:[10,20],started:true});
+ assert.deepEqual(readSession(JSON.stringify({version:1,count:9,bRounds:[20,10,10],started:true})),{total:108,count:9,bRounds:[10,20],started:true});
 });
 
 test('deselecting all custom rounds gives A only',()=>{assert.deepEqual(makePlan('custom','',''),{rounds:[],error:''});});
+
+test('36-round course: limits, plan and saved state',()=>{
+ assert.deepEqual(makePlan('interval','10','',36).rounds,[10,20,30]);
+ assert.ok(makePlan('custom','','37',36).error);
+ assert.equal(nextCount(36,36),36);
+ const saved={version:1,total:36,count:36,bRounds:[36],started:true};
+ assert.equal(readSession(JSON.stringify(saved)).total,36);
+ for(const bad of [{count:37},{bRounds:[37]},{total:50}]) assert.equal(readSession(JSON.stringify({...saved,...bad})),null);
+});
